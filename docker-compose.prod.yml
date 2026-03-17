@@ -1,0 +1,78 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: clip-engine-db
+    environment:
+      POSTGRES_USER: clipengine
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      POSTGRES_DB: clipengine
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipengine"]
+      interval: 10s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: clip-engine-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./storage:/storage
+    environment:
+      DATABASE_URL: postgresql://clipengine:${POSTGRES_PASSWORD:-changeme}@db:5432/clipengine
+      STORAGE_PATH: /storage
+      SOURCE_ASSETS_PATH: /storage/source_assets
+      GENERATED_OUTPUTS_PATH: /storage/generated_outputs
+      FFMPEG_PATH: ffmpeg
+      FFPROBE_PATH: ffprobe
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    container_name: clip-engine-worker
+    volumes:
+      - ./storage:/storage
+    environment:
+      DATABASE_URL: postgresql://clipengine:${POSTGRES_PASSWORD:-changeme}@db:5432/clipengine
+      STORAGE_PATH: /storage
+      SOURCE_ASSETS_PATH: /storage/source_assets
+      GENERATED_OUTPUTS_PATH: /storage/generated_outputs
+      FFMPEG_PATH: ffmpeg
+      FFPROBE_PATH: ffprobe
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: clip-engine-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: ${API_PUBLIC_URL:-http://localhost:8000}
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:

@@ -1,0 +1,64 @@
+version: "3.9"
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: clip-engine-backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./storage:/storage
+      - ./backend:/app
+    environment:
+      DATABASE_URL: sqlite:////storage/clip_engine.db
+      STORAGE_PATH: /storage
+      SOURCE_ASSETS_PATH: /storage/source_assets
+      GENERATED_OUTPUTS_PATH: /storage/generated_outputs
+      FFMPEG_PATH: ffmpeg
+      FFPROBE_PATH: ffprobe
+      MAX_CLIP_DURATION: "60"
+      MIN_CLIP_DURATION: "15"
+      WORKER_POLL_INTERVAL: "5"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    container_name: clip-engine-worker
+    volumes:
+      - ./storage:/storage
+      - ./backend:/app
+    environment:
+      DATABASE_URL: sqlite:////storage/clip_engine.db
+      STORAGE_PATH: /storage
+      SOURCE_ASSETS_PATH: /storage/source_assets
+      GENERATED_OUTPUTS_PATH: /storage/generated_outputs
+      FFMPEG_PATH: ffmpeg
+      FFPROBE_PATH: ffprobe
+      WORKER_POLL_INTERVAL: "5"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: clip-engine-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: "http://localhost:8000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
